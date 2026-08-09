@@ -4,8 +4,10 @@
 
 A 3D solar system sandbox with real Newtonian gravity, built on [Bevy](https://bevyengine.org) 0.18.
 
-Builds on Linux, Windows and macOS. CI publishes a runnable package for each platform as a
-workflow artifact — the binary plus the `assets/` directory it loads textures from.
+Builds on Linux, Windows and macOS.
+**[Download the latest release](https://github.com/efrenjgb/sandboxstar/releases/latest)** —
+each archive holds the executable plus the `assets/` directory it loads textures from. Keep
+them together, or the app starts to a black screen.
 
 Every body attracts every other body. Nothing is on rails — the planets stay in orbit
 because their initial state vectors are correct, not because anything is animating them

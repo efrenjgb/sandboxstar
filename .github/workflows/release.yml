@@ -1,0 +1,157 @@
+name: Release
+
+# Cutting a release is a tag push:
+#   git tag v0.1.0 && git push origin v0.1.0
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and publish (e.g. v0.1.0)"
+        required: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+            binary: unisb
+          - name: windows-x86_64
+            os: windows-latest
+            binary: unisb.exe
+          - name: macos-aarch64
+            os: macos-latest
+            binary: unisb
+          - name: macos-x86_64
+            os: macos-13
+            binary: unisb
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Bevy's Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            pkg-config libasound2-dev libudev-dev \
+            libx11-dev libxkbcommon-dev libwayland-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.name }}
+
+      - name: Build
+        run: cargo build --release --locked
+
+      # The binary loads its textures from `assets/` at runtime, so the archive
+      # has to carry that directory or the app starts to a black screen.
+      - name: Package
+        shell: bash
+        run: |
+          version="${{ github.event.inputs.tag || github.ref_name }}"
+          stage="sandboxstar-${version}-${{ matrix.name }}"
+          mkdir -p "$stage"
+          cp "target/release/${{ matrix.binary }}" "$stage/"
+          cp -r assets "$stage/"
+          cp README.md "$stage/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "${stage}.zip" "$stage" >/dev/null
+          else
+            tar czf "${stage}.tar.gz" "$stage"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.name }}
+          path: |
+            *.tar.gz
+            *.zip
+          if-no-files-found: error
+
+  publish:
+    name: publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+
+      - name: List what is being published
+        run: ls -lh dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ github.event.inputs.tag || github.ref_name }}"
+          cat > notes.md <<'NOTES'
+          A 3D solar system sandbox with real Newtonian gravity. Every body attracts every
+          other body — nothing is animated along a path.
+
+          ## Downloads
+
+          | Platform | File |
+          |---|---|
+          | Linux (x86_64) | `*-linux-x86_64.tar.gz` |
+          | Windows (x86_64) | `*-windows-x86_64.zip` |
+          | macOS (Apple silicon) | `*-macos-aarch64.tar.gz` |
+          | macOS (Intel) | `*-macos-x86_64.tar.gz` |
+
+          Each archive contains the executable and the `assets/` directory it loads
+          textures from. Keep them together — running the binary on its own gives a
+          black screen.
+
+          ## Running it
+
+          **Linux / macOS** — extract, then:
+
+          ```sh
+          chmod +x unisb
+          ./unisb
+          ```
+
+          **macOS**: the binary is unsigned, so Gatekeeper will block it on first launch.
+          Right-click the binary and choose Open, or clear the quarantine flag:
+
+          ```sh
+          xattr -dr com.apple.quarantine unisb
+          ```
+
+          **Windows** — extract and run `unisb.exe`. SmartScreen may warn that the
+          publisher is unknown, since the binary is unsigned.
+
+          ## Controls
+
+          Click a body to inspect it, drag to orbit the camera, scroll to zoom, `B` for the
+          body catalog, `Tab` to cycle focus, `Space` to pause, `[` `]` for time scale.
+          Full list in the README.
+
+          ## Licensing
+
+          Textures in `assets/` are by [Solar System Scope](https://www.solarsystemscope.com/textures/),
+          licensed CC BY 4.0 and redistributed unmodified. They carry their own licence,
+          separate from the repository's code. See `assets/textures/CREDITS.md`.
+          NOTES
+
+          gh release create "$version" dist/* \
+            --title "sandboxstar $version" \
+            --notes-file notes.md
