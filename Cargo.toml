@@ -1,0 +1,17 @@
+[package]
+name = "unisb"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# `jpeg` is not one of Bevy's default features; without it the planet textures
+# silently fail to load and every body renders untextured.
+bevy = { version = "0.18.1", features = ["jpeg"] }
+
+# Bevy is slow in a fully unoptimized debug build. Optimize dependencies hard
+# (they only compile once) while keeping our own crate cheap to rebuild.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
