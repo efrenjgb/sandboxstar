@@ -4,7 +4,7 @@
 
 A 3D solar system sandbox with real Newtonian gravity, built on [Bevy](https://bevyengine.org) 0.18.
 
-Builds on Linux, Windows and macOS.
+Builds on Linux, Windows and macOS (Apple silicon).
 **[Download the latest release](https://github.com/efrenjgb/sandboxstar/releases/latest)** —
 each archive holds the executable plus the `assets/` directory it loads textures from. Keep
 them together, or the app starts to a black screen.

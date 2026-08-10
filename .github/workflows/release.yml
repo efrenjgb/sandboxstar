@@ -2,6 +2,8 @@ name: Release
 
 # Cutting a release is a tag push:
 #   git tag v0.1.0 && git push origin v0.1.0
+#
+# Or re-run for an existing tag from the Actions tab via "Run workflow".
 on:
   push:
     tags: ["v*"]
@@ -18,6 +20,9 @@ jobs:
   build:
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    # A job that never gets a runner would otherwise block `publish` forever —
+    # that is exactly how the first release attempt hung for four hours.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -31,12 +36,11 @@ jobs:
           - name: macos-aarch64
             os: macos-latest
             binary: unisb
-          - name: macos-x86_64
-            os: macos-13
-            binary: unisb
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - name: Install Bevy's Linux build dependencies
         if: runner.os == 'Linux'
@@ -60,8 +64,7 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          version="${{ github.event.inputs.tag || github.ref_name }}"
-          stage="sandboxstar-${version}-${{ matrix.name }}"
+          stage="sandboxstar-${{ matrix.name }}"
           mkdir -p "$stage"
           cp "target/release/${{ matrix.binary }}" "$stage/"
           cp -r assets "$stage/"
@@ -103,6 +106,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${{ github.event.inputs.tag || github.ref_name }}"
+
           cat > notes.md <<'NOTES'
           A 3D solar system sandbox with real Newtonian gravity. Every body attracts every
           other body — nothing is animated along a path.
@@ -111,10 +115,9 @@ jobs:
 
           | Platform | File |
           |---|---|
-          | Linux (x86_64) | `*-linux-x86_64.tar.gz` |
-          | Windows (x86_64) | `*-windows-x86_64.zip` |
-          | macOS (Apple silicon) | `*-macos-aarch64.tar.gz` |
-          | macOS (Intel) | `*-macos-x86_64.tar.gz` |
+          | Linux (x86_64) | `sandboxstar-linux-x86_64.tar.gz` |
+          | Windows (x86_64) | `sandboxstar-windows-x86_64.zip` |
+          | macOS (Apple silicon) | `sandboxstar-macos-aarch64.tar.gz` |
 
           Each archive contains the executable and the `assets/` directory it loads
           textures from. Keep them together — running the binary on its own gives a
@@ -129,8 +132,8 @@ jobs:
           ./unisb
           ```
 
-          **macOS**: the binary is unsigned, so Gatekeeper will block it on first launch.
-          Right-click the binary and choose Open, or clear the quarantine flag:
+          **macOS**: the binary is unsigned, so Gatekeeper blocks it on first launch.
+          Right-click and choose Open, or clear the quarantine flag:
 
           ```sh
           xattr -dr com.apple.quarantine unisb
@@ -152,6 +155,13 @@ jobs:
           separate from the repository's code. See `assets/textures/CREDITS.md`.
           NOTES
 
-          gh release create "$version" dist/* \
-            --title "sandboxstar $version" \
-            --notes-file notes.md
+          # Re-runnable: attach to an existing release rather than failing, and do
+          # not overwrite release notes that were edited by hand.
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "Release $version exists — uploading assets."
+            gh release upload "$version" dist/* --clobber
+          else
+            gh release create "$version" dist/* \
+              --title "sandboxstar $version" \
+              --notes-file notes.md
+          fi
